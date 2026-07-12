@@ -6,7 +6,7 @@
 #   test/vm/run.sh --provision      # (re-)provision the VM software stack
 #
 # Prerequisites: the boxman `paxmod` project is up (boxman up), so that
-# ~/vms/paxmod/ssh_config resolves cluster1_ff01.
+# ~/workspaces/paxmod/ssh_config resolves cluster1_ff01.
 #
 # Outputs land in test/vm/out/: result.json, diagnostics*.json, *.png,
 # firefox-phase*.log, paxmod-warnings.txt
@@ -17,7 +17,7 @@ repo=$(cd "$here/../.." && pwd)
 # NOTE: deliberately NOT named HOST/SSHCFG -- $HOST is preset to the local
 # hostname by common shell setups, which once made this script run on the
 # workstation itself instead of the VM.
-SSHCFG=${PAXVM_SSHCFG:-$HOME/vms/paxmod/ssh_config}
+SSHCFG=${PAXVM_SSHCFG:-$HOME/workspaces/paxmod/ssh_config}
 VM=${PAXVM:-cluster1_ff01}
 
 # never operate on the local machine, whatever ssh resolves to

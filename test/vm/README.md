@@ -7,8 +7,8 @@ upgrades that Nightly to the current one before testing.
 ## One-time setup
 
 ```sh
-# 1. bring up the VM (boxman project lives in ~/systems/services/boxman/paxmod)
-cd ~/systems/services/boxman/paxmod && ~/venvs/boxman/bin/boxman up
+# 1. bring up the VM (boxman project + workspace live in ~/workspaces/paxmod)
+cd ~/workspaces/paxmod && ~/progs/sw/venvs/paxmod/bin/boxman up
 
 # 2. install firefox-nightly + the headless test stack inside the VM
 test/vm/run.sh --provision
@@ -33,7 +33,7 @@ x11vnc runs on the VM's Xvfb display:
 
 ```sh
 vncviewer 192.168.14.2:5900        # direct (host routes into the NAT)
-# or tunnel: ssh -F ~/vms/paxmod/ssh_config -L 5900:localhost:5900 cluster1_ff01
+# or tunnel: ssh -F ~/workspaces/paxmod/ssh_config -L 5900:localhost:5900 cluster1_ff01
 ```
 
 Combine with `--keep-browser` to dogfood drag-and-drop by hand.
