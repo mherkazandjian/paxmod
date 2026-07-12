@@ -89,6 +89,15 @@ Use [web-ext](https://developer.mozilla.org/en-US/Add-ons/WebExtensions/Getting_
 
 (Make sure you're in the project's root directory, and you're pointing to an existing Firefox binary.)
 
+### Automated testing
+
+`test/vm/` contains an automated acceptance harness that installs the addon
+into Firefox Nightly inside a disposable VM, applies a reference
+configuration, and asserts multi-row layout, dynamic tab colors, drag-and-drop
+reordering (same row / across rows / pinned), and dragging tabs between
+windows. See `test/vm/README.md`. Last verified against Firefox Nightly
+154.0a1 (2026-07).
+
 To build the addon, run:
 
     make build
