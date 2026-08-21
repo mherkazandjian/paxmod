@@ -719,6 +719,19 @@ class Driver:
                               f'pinned={[(t["x"], t["y"], t["w"], t["h"]) for t in pinned]} '
                               f'unpinned[:4]={[(t["x"], t["y"]) for t in unpinned[:4]]} '
                               f'container={container}')
+            # A8c: with the containers dissolved, later rows should begin at
+            # x=0 (under the pinned tabs) instead of at the pinned container's
+            # right edge.
+            row_tops = sorted({round(t['y']) for t in geo['tabs']})
+            first_row = row_tops[0] if row_tops else 0
+            later = [t for t in unpinned if round(t['y']) > first_row]
+            pinned_w = sum(t['w'] for t in pinned)
+            min_x = min((t['x'] for t in later), default=None)
+            self.check('A8c-pinned-flow',
+                       'later rows flow under the pinned tabs',
+                       min_x is not None and min_x < pinned_w - 1, hard=True,
+                       detail=f'pinnedWidth={pinned_w} minX_on_later_rows={min_x} '
+                              f'rowTops={row_tops} laterRowTabs={len(later)}')
             self.shot('phase2-pinned.png')
             if self.args.drag and len(pinned) == 2:
                 # Reordering among pinned tabs must SWAP them and must not

@@ -14,7 +14,15 @@ var listener = {
   }
 }
 
+// nsIWindowMediator appends listeners without deduplicating, and unload()
+// removes only one -- so load() must never register twice.
+var loaded = false
+
 function load() {
+  if (loaded) {
+    return
+  }
+  loaded = true
   for (let win of wm.getEnumerator('navigator:browser')) {
     patch(win)
   }
@@ -22,10 +30,20 @@ function load() {
 }
 
 function unload() {
-  for (let win of wm.getEnumerator('navigator:browser')) {
-    unpatch(win)
+  if (!loaded) {
+    return
   }
+  loaded = false
+  // Deregister FIRST: if a later unpatch throws, no listener survives to keep
+  // patching new windows after the extension is gone.
   wm.removeListener(listener)
+  for (let win of wm.getEnumerator('navigator:browser')) {
+    try {
+      unpatch(win)
+    } catch (e) {
+      console.warn('Paxmod: unpatch failed for a window: ' + e)
+    }
+  }
 }
 
 // Multi-row replacement for TabDragAndDrop._getDropIndex: pick the insertion
@@ -34,9 +52,27 @@ function unload() {
 // labels and the regular tabs), so the native handle_drop/moveTabTo/adoptTab
 // consumers keep working. (LTR only, like the rest of Paxmod's row math.)
 function rowAwareDropIndex(dnd, event) {
-  let items = dnd._tabbrowserTabs.dragAndDropElements
-  if (!items.length) {
+  let all = dnd._tabbrowserTabs.dragAndDropElements
+  if (!all.length) {
     return 0
+  }
+  // Only consider elements in the dragged tab's own stratum (pinned vs
+  // unpinned), mirroring what the native _animateTabMove does with its
+  // slice(isPinned ? 0 : numPinned, ...). Scanning all elements lets a pinned
+  // drag resolve to an unpinned slot, which native handle_drop turns into an
+  // unpin.
+  let items = all
+  let dragged = event.dataTransfer &&
+    event.dataTransfer.mozGetDataAt('application/x-moz-tabbrowser-tab', 0)
+  if (dragged) {
+    let numPinned = 0
+    while (numPinned < all.length && all[numPinned].pinned) {
+      numPinned++
+    }
+    let stratum = dragged.pinned ? all.slice(0, numPinned) : all.slice(numPinned)
+    if (stratum.length) {
+      items = stratum
+    }
   }
   for (let item of items) {
     let rect = item.getBoundingClientRect()
@@ -54,10 +90,6 @@ function rowAwareDropIndex(dnd, event) {
   return items[items.length - 1].elementIndex + 1
 }
 
-// The wrapped tab list always carries a few px of phantom scrollable slack
-// (slot.scrollHeight > clientHeight even when every row fits), and drag or
-// scrollIntoView operations can park the list scrolled by that slack, leaving
-// all rows vertically shifted. Snap the scroll position to whole rows.
 // Vertical distance from one tab row to the next. That is the tab's border
 // box PLUS its vertical margins, and getBoundingClientRect() reports only the
 // border box -- so with a non-zero --tab-margin-block (i.e. whenever the
@@ -80,13 +112,21 @@ function rowPitch(root) {
   return tabs[0].getBoundingClientRect().height
 }
 
+// The wrapped tab list always carries a few px of phantom scrollable slack
+// (slot.scrollHeight > clientHeight even when every row fits), and drag or
+// scrollIntoView operations can park the list scrolled by that slack, leaving
+// all rows vertically shifted. Snap the scroll position to whole rows.
 function snapRowScroll(tabsEl) {
   try {
-    let slot = tabsEl.arrowScrollbox.shadowRoot.querySelector('scrollbox > slot')
+    // With the containers dissolved, #tabbrowser-tabs itself scrolls; fall
+    // back to the old slot scroller if that is not the case.
+    let slot = tabsEl.scrollHeight > tabsEl.clientHeight
+      ? tabsEl
+      : tabsEl.arrowScrollbox.shadowRoot.querySelector('scrollbox > slot')
     if (!slot || slot.scrollTop === 0) {
       return
     }
-    let rowH = rowPitch(tabsEl.arrowScrollbox)
+    let rowH = rowPitch(tabsEl)
     if (rowH > 0) {
       slot.scrollTop = Math.round(slot.scrollTop / rowH) * rowH
     }
@@ -181,7 +221,9 @@ function patch(win) {
         }
 
         if (ind) {
-          let box = this._tabbrowserTabs.arrowScrollbox.getBoundingClientRect()
+          // #tabbrowser-arrowscrollbox is display:contents here and reports an
+          // all-zero rect; the strip itself is the indicator's containing block.
+          let box = this._tabbrowserTabs.getBoundingClientRect()
           let x, y
           if (dropIndex >= items.length || !items[dropIndex]) {
             let rect = items[items.length - 1].getBoundingClientRect()
@@ -231,8 +273,11 @@ function patch(win) {
   }
 }
 
-// Shadow-DOM slots that browser.css needs to address by ::part().
-var PART_HOSTS = ['#tabbrowser-arrowscrollbox']
+// Shadow-DOM slots that browser.css needs to address by ::part(). Both tab
+// containers need it here: #tabbrowser-arrowscrollbox (unpinned) and
+// #pinned-tabs-container (pinned), so browser.css can dissolve both and let
+// pinned + unpinned tabs share one wrapping flow.
+var PART_HOSTS = ['#tabbrowser-arrowscrollbox', '#pinned-tabs-container']
 
 function itemsWrapperSlots(win) {
   let slots = []
@@ -253,7 +298,11 @@ function itemsWrapperSlots(win) {
 }
 
 function unpatch(win) {
-  var tabsProto = win.customElements.get('tabbrowser-tabs').prototype
+  var ce = win.customElements && win.customElements.get('tabbrowser-tabs')
+  if (!ce) {
+    return
+  }
+  var tabsProto = ce.prototype
   if (!tabsProto._handleTabSelect_orig) {
     console.warn('Paxmod: tab box not patched')
     return
