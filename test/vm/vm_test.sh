@@ -19,12 +19,13 @@ DISPLAY_NUM=:99
 FF=$(cat /opt/paxtest/ff_binary)
 PY=/opt/paxtest/venv/bin/python
 
-TABS=12 DRAG=0 KEEP=0 UPDATE=0
+TABS=12 DRAG=0 KEEP=0 UPDATE=0 GROUPS=0
 while [[ $# -gt 0 ]]; do case "$1" in
     --tabs) TABS=$2; shift 2;;
     --drag) DRAG=1; shift;;
     --keep-browser) KEEP=1; shift;;
     --update-nightly) UPDATE=1; shift;;
+    --groups) GROUPS=1; shift;;
     *) echo "unknown flag: $1" >&2; exit 2;;
 esac; done
 
@@ -49,6 +50,11 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 PROFILE=$(mktemp -d /tmp/pxm-prof.XXXXXX)
 cp "$REPO/test/vm/user.js" "$PROFILE/"
+if ((GROUPS)); then
+    # later user_pref wins: override the committed default
+    echo 'user_pref("browser.tabs.groups.enabled", true);' >> "$PROFILE/user.js"
+    log "tab groups ENABLED for this run"
+fi
 log "profile: $PROFILE"
 
 # --- build the xpi (an xpi is just a zip of src/) ------------------------------
@@ -91,6 +97,13 @@ finish() {
     local rc=$1
     import -window root "$OUT/root-x11.png" 2>/dev/null || true
     grep -ah 'Paxmod' "$OUT"/firefox-*.log > "$OUT/paxmod-warnings.txt" 2>/dev/null || true
+    # Any Paxmod console warning is a defect: fail the run so it cannot be
+    # normalised into "expected noise".
+    if [[ -s "$OUT/paxmod-warnings.txt" ]]; then
+        log "FAIL: paxmod emitted $(wc -l < "$OUT/paxmod-warnings.txt") warning(s):"
+        sed 's/^/[vm_test]   /' "$OUT/paxmod-warnings.txt"
+        [[ "$rc" -eq 0 ]] && rc=1
+    fi
     if ((KEEP)); then
         log "keeping browser up for interactive inspection (VNC :5900)"
     else
@@ -114,6 +127,7 @@ kill_ff
 # --- phase 2: restart + assert -------------------------------------------------
 EXTRA=()
 ((DRAG)) && EXTRA+=(--drag)
+((GROUPS)) && EXTRA+=(--groups)
 launch_ff 2
 "$PY" "$REPO/test/vm/driver.py" --phase 2 --xpi "$OUT/paxmod.xpi" --out "$OUT" \
     --settings "$REPO/test/vm/desired-settings.json" --tabs "$TABS" "${EXTRA[@]}"

@@ -137,6 +137,77 @@ return wins.map(win => ({
 """
 
 
+GROUP_PROBE = r"""
+let win = Services.wm.getMostRecentWindow('navigator:browser');
+let asb = win.document.querySelector('#tabbrowser-arrowscrollbox');
+let slot = asb && asb.shadowRoot ? asb.shadowRoot.querySelector('scrollbox > slot') : null;
+// The slot is display:contents when the containers are dissolved, so it has no
+// box; then #tabbrowser-tabs is the real wrapping/scrolling container.
+let strip = win.document.getElementById('tabbrowser-tabs');
+let scroller = (slot && slot.clientWidth > 0) ? slot : strip;
+let sr = scroller ? scroller.getBoundingClientRect() : null;
+let r1 = n => Math.round(n * 10) / 10;
+let rect = el => {
+  let r = el.getBoundingClientRect();
+  return {x: r1(r.x), y: r1(r.y), w: r1(r.width), h: r1(r.height),
+          right: r1(r.right), bottom: r1(r.bottom)};
+};
+let groups = [...win.document.querySelectorAll('tab-group')].map(g => ({
+  id: g.id || null,
+  label: g.getAttribute('label'),
+  collapsed: g.hasAttribute('collapsed'),
+  rect: rect(g),
+  display: win.getComputedStyle(g).display,
+  flexWrap: win.getComputedStyle(g).flexWrap,
+  tabCount: g.querySelectorAll('tab').length,
+  tabRects: [...g.querySelectorAll('tab')].map(rect),
+  labelRect: (() => {
+    let l = g.querySelector('.tab-group-label-container') || g.querySelector('.tab-group-label');
+    return l ? rect(l) : null;
+  })(),
+}));
+return {
+  slot: sr ? {measured: scroller === strip ? 'tabbrowser-tabs' : 'slot',
+              x: r1(sr.x), y: r1(sr.y), w: r1(sr.width), h: r1(sr.height), right: r1(sr.right),
+              scrollW: scroller.scrollWidth, clientW: scroller.clientWidth,
+              scrollH: scroller.scrollHeight, clientH: scroller.clientHeight} : null,
+  groups: groups,
+  dndElements: (() => {
+    try {
+      let te = win.document.getElementById('tabbrowser-tabs');
+      return [...te.dragAndDropElements].map(e =>
+        e.tagName.toLowerCase() + '@y' + Math.round(e.getBoundingClientRect().y) +
+        ',h' + Math.round(e.getBoundingClientRect().height) +
+        ',i' + e.elementIndex);
+    } catch (e) { return 'ERR: ' + e; }
+  })(),
+};
+"""
+
+CREATE_GROUP = r"""
+let win = Services.wm.getMostRecentWindow('navigator:browser');
+let n = arguments[0];
+let spec = t => (t.linkedBrowser && t.linkedBrowser.currentURI) ? t.linkedBrowser.currentURI.spec : '';
+let site = [...win.gBrowser.tabs].filter(t => !t.pinned && /\/site\//.test(spec(t)));
+if (site.length < n + 2) { return {error: 'not enough site tabs: ' + site.length}; }
+let picked = site.slice(1, 1 + n);
+let g = null, err = null;
+try {
+  g = win.gBrowser.addTabGroup(picked, {label: 'paxgrp', color: 'blue'});
+} catch (e1) {
+  err = 'form1: ' + e1;
+  try { g = win.gBrowser.addTabGroup(picked); } catch (e2) { err += ' | form2: ' + e2; }
+}
+return {
+  created: !!g,
+  err: err,
+  api: typeof win.gBrowser.addTabGroup,
+  groupCount: win.document.querySelectorAll('tab-group').length,
+  urls: picked.map(spec),
+};
+"""
+
+
 def log(*args):
     print('[driver]', *args, flush=True)
 
@@ -429,6 +500,95 @@ class Driver:
                    detail=f'moved {src_idx}->{new_idx} (target {dst_idx}); '
                           f'before={before} after={after}')
 
+    # ---------- tab groups (exploratory) ----------
+
+    def group_test(self):
+        """Does the wrapped multi-row layout survive a real tab group?"""
+        pref_on = self.chrome(
+            "return Services.prefs.getBoolPref('browser.tabs.groups.enabled', false);")
+        api = self.chrome("""
+            let win = Services.wm.getMostRecentWindow('navigator:browser');
+            return typeof win.gBrowser.addTabGroup;
+        """)
+        self.check('G0-pref', 'tab groups enabled and addTabGroup API present',
+                   bool(pref_on) and api == 'function',
+                   detail=f'pref={pref_on} addTabGroup={api}')
+        if not (pref_on and api == 'function'):
+            return
+
+        before = self.chrome(GROUP_PROBE)
+        (self.out / 'groups-before.json').write_text(
+            json.dumps(before, indent=2, default=str))
+
+        res = self.chrome(CREATE_GROUP, [3])
+        log('addTabGroup ->', json.dumps(res, default=str)[:400])
+        time.sleep(2)
+        self.check('G1-create', 'a tab group was created',
+                   bool(res.get('created')) and res.get('groupCount', 0) >= 1,
+                   detail=json.dumps(res, default=str))
+
+        after = self.chrome(GROUP_PROBE)
+        (self.out / 'groups-after.json').write_text(
+            json.dumps(after, indent=2, default=str))
+        self.shot('phase2-groups.png')
+        self.window_shot('phase2-groups-window.png')
+
+        geo = self.geometry()[0]
+        site_tabs = [t for t in geo['tabs'] if '/site/' in t['url']]
+
+        # G2: tabs keep their fixed size when some of them live in a group
+        bad = [f"{t['url'][-10:]} {t['w']:.0f}x{t['h']:.0f}" for t in site_tabs
+               if not (49 <= t['w'] <= 51 and 28 <= t['h'] <= 30)]
+        self.check('G2-size', 'tabs keep 50x29 with a group present',
+                   not bad, detail=bad)
+
+        # G3: nothing spills out of the tab strip horizontally
+        slot = after.get('slot') or {}
+        right = slot.get('right')
+        overflow = []
+        if right is not None:
+            for g in after.get('groups', []):
+                if g['rect']['right'] > right + 1:
+                    overflow.append(
+                        f"group right={g['rect']['right']} > strip right {right}")
+            for t in site_tabs:
+                if t['x'] + t['w'] > right + 1:
+                    overflow.append(
+                        f"tab {t['url'][-10:]} right={t['x'] + t['w']:.0f} > strip {right}")
+        self.check('G3-nooverflow', 'group + tabs stay inside the tab strip width',
+                   not overflow, detail=overflow)
+
+        # G4: row structure still quantized (informational -- a group label
+        # legitimately adds its own band, so this is evidence, not a verdict)
+        rows = sorted({round(t['y']) for t in geo['tabs'] if not t['pinned']})
+        diffs = [rows[i + 1] - rows[i] for i in range(len(rows) - 1)]
+        self.check('G4-rows', 'tab rows stay quantized with a group present',
+                   len(rows) <= 4, hard=False,
+                   detail=f'row tops={rows} diffs={diffs}')
+
+        # G5: the group's own tabs -- do they wrap across rows? (informational)
+        grp = (after.get('groups') or [{}])[0]
+        tr = grp.get('tabRects') or []
+        self.check('G5-groupshape', 'group geometry (informational)', True, hard=False,
+                   detail=f"rect={grp.get('rect')} display={grp.get('display')} "
+                          f"flexWrap={grp.get('flexWrap')} "
+                          f"tabRows={sorted({round(r['y']) for r in tr})} "
+                          f"labelRect={grp.get('labelRect')} "
+                          f"dnd={after.get('dndElements')}")
+
+        # G6: drag still reorders while a group is on the strip
+        if self.args.drag:
+            order_before = self.tab_order()
+            tabs = self.geometry()[0]['tabs']
+            src, dst = tabs[len(tabs) - 1], tabs[1]
+            self.drag(src['sx'], src['sy'], dst['sx'] - dst['w'] / 4, dst['sy'])
+            order_after = self.tab_order()
+            self.check('G6-drag', 'drag reorder still works with a group present',
+                       order_before != order_after, hard=True,
+                       detail=f'before={order_before} after={order_after}')
+            self.shot('phase2-groups-drag.png')
+
+
     def phase2(self):
         settings = json.loads(Path(self.args.settings).read_text())
         self.connect()
@@ -557,14 +717,29 @@ class Driver:
                               f'container={container}')
             self.shot('phase2-pinned.png')
             if self.args.drag and len(pinned) == 2:
-                # soft: reorder among pinned
-                order_before = self.tab_order()
-                p0, p1 = (t for t in self.geometry()[0]['tabs'] if t['pinned'])
+                # Reordering among pinned tabs must SWAP them and must not
+                # unpin anything. A bare `before != after` also passes when the
+                # drag silently unpins the tab and drops it among the unpinned
+                # ones, which is exactly the bug this now catches.
+                geo_b = self.geometry()[0]
+                pinned_b = [t for t in geo_b['tabs'] if t['pinned']]
+                urls_b = [t['url'] for t in pinned_b]
+                order_before = [t['url'] for t in geo_b['tabs']]
+                p0, p1 = pinned_b
                 self.drag(p0['sx'], p0['sy'], p1['sx'] + p1['w'] / 3, p1['sy'])
-                order_after = self.tab_order()
-                self.check('A8b-pinned-drag', 'drag reorder among pinned tabs',
-                           order_before != order_after, hard=True,
-                           detail=f'before={order_before[:3]} after={order_after[:3]}')
+                geo_a = self.geometry()[0]
+                pinned_a = [t for t in geo_a['tabs'] if t['pinned']]
+                urls_a = [t['url'] for t in pinned_a]
+                order_after = [t['url'] for t in geo_a['tabs']]
+                still_pinned = len(pinned_a) == 2 and set(urls_a) == set(urls_b)
+                swapped = urls_a == list(reversed(urls_b))
+                self.check('A8b-pinned-drag',
+                           'pinned drag swaps the pinned pair and unpins nothing',
+                           still_pinned and swapped, hard=True,
+                           detail=f'pinnedBefore={urls_b} pinnedAfter={urls_a} '
+                                  f'stillPinned={still_pinned} swapped={swapped} '
+                                  f'orderBefore={order_before[:4]} '
+                                  f'orderAfter={order_after[:4]}')
             # unpin again
             self.chrome("""
                 let win = Services.wm.getMostRecentWindow('navigator:browser');
@@ -640,6 +815,12 @@ class Driver:
                 self.check('A9-combine', 'drag tab into another window adopts it',
                            False, detail=e)
 
+        if self.args.groups:
+            try:
+                self.group_test()
+            except Exception as e:  # noqa: BLE001
+                self.check('G-infra', 'tab group test block', False, detail=repr(e))
+
         self.shot('phase2-final.png')
         ok = self.write_result(2, diag)
         return 0 if ok else 1
@@ -653,6 +834,7 @@ def main():
     ap.add_argument('--settings', required=True)
     ap.add_argument('--tabs', type=int, default=12)
     ap.add_argument('--drag', action='store_true')
+    ap.add_argument('--groups', action='store_true')
     ap.add_argument('--port', type=int, default=2828)
     ap.add_argument('--server-port', type=int, default=8017)
     args = ap.parse_args()
