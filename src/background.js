@@ -236,7 +236,10 @@ async function startup() {
   // avoid growing a large cache.
   browser.idle.setDetectionInterval(60 * 10);
   browser.idle.onStateChanged.addListener(async (state) => {
-    if (state === 'idle' && iconSheets.size > 1000 &&
+    // Sites with dynamic favicons (unread-count badges) mint a new data: URL
+    // per change, and each one becomes a permanent global stylesheet. 1000 was
+    // high enough that a long session could sit just under it for days.
+    if (state === 'idle' && iconSheets.size > 200 &&
         iconSheets.size > (await browser.tabs.query({})).length * 1.5) {
       removeAllIconColors();
       await addAllIconColors();

@@ -253,6 +253,39 @@ function patch(win) {
   let tabsEl = win.document.getElementById('tabbrowser-tabs')
   let arrowscrollbox = win.document.querySelector('#tabbrowser-arrowscrollbox')
 
+  // Native drag autoscroll only runs through the arrowscrollbox's scroll
+  // buttons, and only while it reports itself overflowing -- neither is ever
+  // true in the wrapped layout. Without this you cannot drag a tab into a row
+  // that maxTabRows has scrolled out of view. Step one row at a time, rate
+  // limited, when the cursor nears the top or bottom edge of the list.
+  if (tabsEl) {
+    let lastStep = 0
+    tabsEl._paxmodDragScroll = function(event) {
+      if (tabsEl.scrollHeight <= tabsEl.clientHeight) {
+        return
+      }
+      let now = Date.now()
+      if (now - lastStep < 120) {
+        return
+      }
+      let rect = tabsEl.getBoundingClientRect()
+      let tab = tabsEl.querySelector('tab.tabbrowser-tab')
+      let rowH = tab ? tab.getBoundingClientRect().height : 0
+      if (!rowH) {
+        return
+      }
+      if (event.clientY < rect.top + rowH / 2) {
+        tabsEl.scrollTop -= rowH
+      } else if (event.clientY > rect.bottom - rowH / 2) {
+        tabsEl.scrollTop += rowH
+      } else {
+        return
+      }
+      lastStep = now
+    }
+    tabsEl.addEventListener('dragover', tabsEl._paxmodDragScroll, true)
+  }
+
   // Make sure the arrowscrollbox doesn't swallow mouse wheel events, so they
   // get propagated to the tab list, allowing the user to scroll up and down.
   // (The native listener is registered as ('wheel', tabsElement, capture).)
@@ -320,6 +353,10 @@ function unpatch(win) {
   }
   let tabsEl = win.document.getElementById('tabbrowser-tabs')
   let arrowscrollbox = win.document.querySelector('#tabbrowser-arrowscrollbox')
+  if (tabsEl && tabsEl._paxmodDragScroll) {
+    tabsEl.removeEventListener('dragover', tabsEl._paxmodDragScroll, true)
+    delete tabsEl._paxmodDragScroll
+  }
   if (arrowscrollbox && tabsEl) {
     arrowscrollbox.addEventListener('wheel', tabsEl, true)
   } else {
