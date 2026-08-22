@@ -58,14 +58,35 @@ function rowAwareDropIndex(dnd, event) {
 // (slot.scrollHeight > clientHeight even when every row fits), and drag or
 // scrollIntoView operations can park the list scrolled by that slack, leaving
 // all rows vertically shifted. Snap the scroll position to whole rows.
+// Vertical distance from one tab row to the next. That is the tab's border
+// box PLUS its vertical margins, and getBoundingClientRect() reports only the
+// border box -- so with a non-zero --tab-margin-block (i.e. whenever the
+// compact override is off) the height alone under-measures the pitch and
+// snapping drifts further off with every row. Measure the real thing from the
+// first two rows; the height is only a fallback for the single-row case,
+// where nothing can be scrolled anyway.
+function rowPitch(root) {
+  let tabs = root.querySelectorAll('tab.tabbrowser-tab')
+  if (!tabs.length) {
+    return 0
+  }
+  let firstTop = tabs[0].getBoundingClientRect().top
+  for (let tab of tabs) {
+    let top = tab.getBoundingClientRect().top
+    if (top > firstTop) {
+      return top - firstTop
+    }
+  }
+  return tabs[0].getBoundingClientRect().height
+}
+
 function snapRowScroll(tabsEl) {
   try {
     let slot = tabsEl.arrowScrollbox.shadowRoot.querySelector('scrollbox > slot')
     if (!slot || slot.scrollTop === 0) {
       return
     }
-    let tab = tabsEl.arrowScrollbox.querySelector('tab')
-    let rowH = tab ? tab.getBoundingClientRect().height : 0
+    let rowH = rowPitch(tabsEl.arrowScrollbox)
     if (rowH > 0) {
       slot.scrollTop = Math.round(slot.scrollTop / rowH) * rowH
     }
@@ -200,14 +221,35 @@ function patch(win) {
   }
 
   // fix arrowscrollbox > scrollbox part > slot so that it has a part name
-  if (arrowscrollbox) {
-    let scrollboxFlexbox = arrowscrollbox.shadowRoot.querySelector('scrollbox > slot')
-    if (scrollboxFlexbox) {
-      scrollboxFlexbox.setAttribute('part', 'items-wrapper')
+  for (let slot of itemsWrapperSlots(win)) {
+    // Remember what was there (usually nothing) so unpatch() can put the
+    // chrome's shadow DOM back exactly as it found it.
+    if (!('_paxmodPartOrig' in slot)) {
+      slot._paxmodPartOrig = slot.getAttribute('part')
+    }
+    slot.setAttribute('part', 'items-wrapper')
+  }
+}
+
+// Shadow-DOM slots that browser.css needs to address by ::part().
+var PART_HOSTS = ['#tabbrowser-arrowscrollbox']
+
+function itemsWrapperSlots(win) {
+  let slots = []
+  for (let sel of PART_HOSTS) {
+    let box = win.document.querySelector(sel)
+    if (!box || !box.shadowRoot) {
+      console.warn('Paxmod: no shadowRoot for ' + sel)
+      continue
+    }
+    let slot = box.shadowRoot.querySelector('scrollbox > slot')
+    if (slot) {
+      slots.push(slot)
     } else {
-      console.warn('Paxmod: scrollbox flexbox not found')
+      console.warn('Paxmod: scrollbox flexbox not found in ' + sel)
     }
   }
+  return slots
 }
 
 function unpatch(win) {
@@ -233,6 +275,20 @@ function unpatch(win) {
     arrowscrollbox.addEventListener('wheel', tabsEl, true)
   } else {
     console.warn('Paxmod: arrowscrollbox not found')
+  }
+
+  // Leave no trace in the chrome's shadow DOM: an extension that has been
+  // disabled or uninstalled must not keep a ::part() hook alive until the
+  // next restart.
+  for (let slot of itemsWrapperSlots(win)) {
+    if ('_paxmodPartOrig' in slot) {
+      if (slot._paxmodPartOrig === null) {
+        slot.removeAttribute('part')
+      } else {
+        slot.setAttribute('part', slot._paxmodPartOrig)
+      }
+      delete slot._paxmodPartOrig
+    }
   }
 }
 

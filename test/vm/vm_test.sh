@@ -19,29 +19,47 @@ DISPLAY_NUM=:99
 FF=$(cat /opt/paxtest/ff_binary)
 PY=/opt/paxtest/venv/bin/python
 
-TABS=12 DRAG=0 KEEP=0 UPDATE=0 GROUPS=0
+# NOTE: not named GROUPS -- that is a bash special variable holding the
+# caller's group IDs. Assignments to it are silently ignored, so ((GROUPS))
+# tested the primary GID and tab groups were enabled on *every* run.
+TABS=12 DRAG=0 KEEP=0 UPDATE=0 TAB_GROUPS=0
 while [[ $# -gt 0 ]]; do case "$1" in
     --tabs) TABS=$2; shift 2;;
     --drag) DRAG=1; shift;;
     --keep-browser) KEEP=1; shift;;
     --update-nightly) UPDATE=1; shift;;
-    --groups) GROUPS=1; shift;;
+    --groups) TAB_GROUPS=1; shift;;
     *) echo "unknown flag: $1" >&2; exit 2;;
 esac; done
 
 log() { echo "[vm_test] $*"; }
 
+# A failed update must abort: the whole point of --update-nightly is to
+# report results for the *current* Nightly, and continuing would attribute
+# this run's results to a build it never ran against.
 if ((UPDATE)); then
     if command -v firefox-nightly &>/dev/null; then
         log "updating firefox-nightly (apt)"
-        sudo apt-get update -qq && sudo apt-get install -y -qq --only-upgrade firefox-nightly
+        if ! { sudo apt-get update -qq &&
+               sudo apt-get install -y -qq --only-upgrade firefox-nightly; }; then
+            log "ABORT: apt update of firefox-nightly failed"
+            exit 3
+        fi
     elif [[ -x /opt/firefox-nightly/firefox ]]; then
         log "updating firefox-nightly (tarball)"
-        sudo bash -c 'wget -qO /tmp/ff-nightly.tar "https://download.mozilla.org/?product=firefox-nightly-latest-ssl&os=linux64&lang=en-US" \
-            && rm -rf /opt/firefox-nightly && mkdir -p /opt/firefox-nightly \
-            && tar -xaf /tmp/ff-nightly.tar -C /opt/firefox-nightly --strip-components=1 \
-            && rm -f /tmp/ff-nightly.tar'
+        if ! sudo bash -c 'set -e
+            wget -qO /tmp/ff-nightly.tar "https://download.mozilla.org/?product=firefox-nightly-latest-ssl&os=linux64&lang=en-US"
+            rm -rf /opt/firefox-nightly && mkdir -p /opt/firefox-nightly
+            tar -xaf /tmp/ff-nightly.tar -C /opt/firefox-nightly --strip-components=1
+            rm -f /tmp/ff-nightly.tar'; then
+            log "ABORT: tarball update of firefox-nightly failed"
+            exit 3
+        fi
+    else
+        log "ABORT: --update-nightly given but no firefox-nightly install found"
+        exit 3
     fi
+    log "firefox is now: $("$FF" --version 2>/dev/null | tail -1)"
 fi
 
 pkill -f 'firefox.*-marionette' 2>/dev/null
@@ -49,8 +67,18 @@ sleep 1
 rm -rf "$OUT"
 mkdir -p "$OUT"
 PROFILE=$(mktemp -d /tmp/pxm-prof.XXXXXX)
+# The profile is a few hundred MB of cache after a run; without this the
+# edit/test loop fills the VM's /tmp. --keep-browser keeps it for inspection.
+cleanup_profile() {
+    if ((KEEP)); then
+        log "keeping profile $PROFILE (--keep-browser)"
+    elif [[ ${PROFILE:-} == /tmp/pxm-prof.* && -d $PROFILE ]]; then
+        rm -rf "$PROFILE"
+    fi
+}
+trap cleanup_profile EXIT
 cp "$REPO/test/vm/user.js" "$PROFILE/"
-if ((GROUPS)); then
+if ((TAB_GROUPS)); then
     # later user_pref wins: override the committed default
     echo 'user_pref("browser.tabs.groups.enabled", true);' >> "$PROFILE/user.js"
     log "tab groups ENABLED for this run"
@@ -127,7 +155,7 @@ kill_ff
 # --- phase 2: restart + assert -------------------------------------------------
 EXTRA=()
 ((DRAG)) && EXTRA+=(--drag)
-((GROUPS)) && EXTRA+=(--groups)
+((TAB_GROUPS)) && EXTRA+=(--groups)
 launch_ff 2
 "$PY" "$REPO/test/vm/driver.py" --phase 2 --xpi "$OUT/paxmod.xpi" --out "$OUT" \
     --settings "$REPO/test/vm/desired-settings.json" --tabs "$TABS" "${EXTRA[@]}"

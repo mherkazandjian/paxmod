@@ -80,9 +80,6 @@
 
 .tabbrowser-tab {
     font: var(--paxmod-font) !important;
-    width: var(--paxmod-tab-size) !important;
-    min-width: var(--paxmod-min-tab-size) !important;
-    max-width: var(--paxmod-max-tab-size) !important;
     left: 0 !important;
 
     /* Explicit min-height rule is only needed for non-Proton UI */
@@ -147,6 +144,18 @@
 
 #pinned-tabs-container .tabbrowser-tab[pinned] {
     flex-grow: 0 !important;
+}
+
+/* The configured tab size applies to UNPINNED tabs only -- a pinned tab has to
+ * keep its intrinsic icon width. Upstream did this with a
+ * `#tabbrowser-tabs > #tabbrowser-arrowscrollbox > .tabbrowser-tab[pinned]`
+ * reset, which silently stopped matching once Firefox moved pinned tabs into
+ * #pinned-tabs-container; pinned tabs then inherited --paxmod-min-tab-size
+ * (150px by default) and the pinned strip ballooned. */
+.tabbrowser-tab:not([pinned]) {
+    width: var(--paxmod-tab-size) !important;
+    min-width: var(--paxmod-min-tab-size) !important;
+    max-width: var(--paxmod-max-tab-size) !important;
 }
 
 #pinned-tabs-container::part(scrollbutton-up),

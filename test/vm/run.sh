@@ -41,16 +41,28 @@ fi
 
 echo "[run] target VM: $remote_hostname"
 echo "[run] rsync repo -> VM"
-rsync -az --delete --exclude .git --exclude test/vm/out --exclude build \
-    -e "ssh -F $SSHCFG" "$repo/" "$VM:paxmod/"
+# Fatal on purpose: this script does not set -e, and a swallowed upload
+# failure would run the suite against whatever stale checkout the VM still
+# has, reporting a PASS for code that was never tested.
+if ! rsync -az --delete --exclude .git --exclude test/vm/out --exclude build \
+    -e "ssh -F '$SSHCFG'" "$repo/" "$VM:paxmod/"; then
+    echo "[run] ABORT: upload to $remote_hostname failed" >&2
+    exit 3
+fi
 
 echo "[run] executing vm_test.sh $*"
 ssh -F "$SSHCFG" "$VM" bash paxmod/test/vm/vm_test.sh "$@"
 rc=$?
 
 echo "[run] rsync artifacts <- VM"
+# Wipe first: a failed sync-back would otherwise leave the previous run's
+# result.json in place and the summary below would print stale PASS lines.
+rm -rf "$here/out"
 mkdir -p "$here/out"
-rsync -az -e "ssh -F $SSHCFG" "$VM:pxm-out/" "$here/out/" 2>/dev/null || true
+if ! rsync -az -e "ssh -F '$SSHCFG'" "$VM:pxm-out/" "$here/out/"; then
+    echo "[run] ABORT: could not retrieve artifacts from $remote_hostname" >&2
+    exit 3
+fi
 
 if [[ -f "$here/out/result.json" ]]; then
     python3 - "$here/out/result.json" <<'EOF'

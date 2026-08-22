@@ -1,7 +1,7 @@
 #!/bin/bash
 # Provision the paxmod test VM (Ubuntu 24.04). Idempotent. Run as root:
 #
-#   ssh -F ~/vms/paxmod/ssh_config cluster1_ff01 'sudo bash -s' < test/vm/provision-vm.sh
+#   ssh -F ~/workspaces/paxmod/ssh_config cluster1_ff01 'sudo bash -s' < test/vm/provision-vm.sh
 #
 set -euo pipefail
 
@@ -11,7 +11,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 # --- base packages -----------------------------------------------------------
 PKGS=(xvfb x11vnc xdotool openbox imagemagick zip unzip rsync python3-venv
-      dbus-x11 fonts-liberation fonts-dejavu-core)
+      dbus-x11 fonts-liberation fonts-dejavu-core wget)
 missing=()
 for p in "${PKGS[@]}"; do dpkg -s "$p" &>/dev/null || missing+=("$p"); done
 if ((${#missing[@]})); then

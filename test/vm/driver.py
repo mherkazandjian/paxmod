@@ -365,9 +365,13 @@ class Driver:
             addons.install(str(Path(self.args.xpi).resolve()))
             log('addon installed (permanent)')
         except Exception as e:  # noqa: BLE001
-            log('permanent install failed:', e, '-- retrying temporary')
-            addons.install(str(Path(self.args.xpi).resolve()), temp=True)
-            log('addon installed (temporary)')
+            # Deliberately fatal. A temp=True install is dropped when Firefox
+            # exits, and vm_test.sh always restarts it between phase 1 and
+            # phase 2 -- so falling back would guarantee an unresolvable
+            # extension UUID in phase 2 instead of failing here, where the
+            # actual cause is still visible.
+            log('FATAL: permanent addon install failed:', e)
+            return 1
 
         # wait for the extension + experiment to come alive
         deadline = time.time() + 30
