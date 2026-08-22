@@ -269,8 +269,7 @@ function patch(win) {
         return
       }
       let rect = tabsEl.getBoundingClientRect()
-      let tab = tabsEl.querySelector('tab.tabbrowser-tab')
-      let rowH = tab ? tab.getBoundingClientRect().height : 0
+      let rowH = rowPitch(tabsEl)
       if (!rowH) {
         return
       }
