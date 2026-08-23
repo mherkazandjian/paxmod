@@ -2,6 +2,12 @@
 #
 # $ version=min make version build release -s
 
+# The stamp/version recipes need bash: `shopt -s globstar` for the recursive
+# **/*.template glob, `${fn:0:-9}` for the substring strip, and the `<<<`
+# herestring in the version=min branch below. GNU make otherwise runs recipes
+# with /bin/sh, which is dash on Debian/Ubuntu, where all three fail.
+SHELL := /bin/bash
+
 .PHONY: build stamp
 
 version_old != sed -n -E 's/.*"version":\s*"([0-9.]+)".*/\1/p' src/manifest.json

@@ -86,7 +86,13 @@ fi
 log "profile: $PROFILE"
 
 # --- build the xpi (an xpi is just a zip of src/) ------------------------------
-(cd "$REPO/src" && zip -qr "$OUT/paxmod.xpi" . -x '*.template')
+# Fatal: this script does not set -e, and every later phase asserts against
+# whatever xpi is present -- a failed build would otherwise be reported as a
+# driver failure several minutes later, or silently test a stale xpi.
+if ! (cd "$REPO/src" && zip -qr "$OUT/paxmod.xpi" . -x '*.template'); then
+    log "ABORT: building the xpi failed"
+    exit 3
+fi
 log "xpi built: $(du -h "$OUT/paxmod.xpi" | cut -f1)"
 
 # --- display stack: Xvfb + openbox (WM needed for resize/drag) + x11vnc --------
