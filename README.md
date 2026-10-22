@@ -26,7 +26,8 @@ It works in the new Proton UI and alongside any themes. You can configure the fo
 
 - Tab groups (`browser.tabs.groups.enabled`) no longer need to be disabled. Earlier
   releases could not drag tabs with groups enabled; that was fixed for Firefox
-  Nightly 154 and is covered by the test suite.
+  Nightly 154 and is covered by the test suite. A group's label is drawn as a
+  flat block exactly one tab row tall (the *Min. tab height* setting).
 
 - Install Paxmod. (Download the `.xpi` file from [here](https://github.com/numirias/paxmod/releases/latest) and load it in Firefox.)
 
@@ -99,7 +100,7 @@ into Firefox Nightly inside a disposable VM, applies a reference
 configuration, and asserts multi-row layout, dynamic tab colors, drag-and-drop
 reordering (same row / across rows / pinned), and dragging tabs between
 windows. See `test/vm/README.md`. Last verified against Firefox Nightly
-154.0a1 (2026-07).
+160.0a1, build 20261022084508 (2026-10), with and without tab groups.
 
 To build the addon, run:
 

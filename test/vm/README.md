@@ -23,6 +23,12 @@ test/vm/run.sh --update-nightly --drag   # upgrade Nightly first, then test
 test/vm/run.sh --keep-browser  # leave firefox running for hands-on inspection
 ```
 
+`--update-nightly` installs whatever Nightly is newest. To test one specific
+build instead (e.g. the one pinned on your workstation), unpack its tarball
+from `https://archive.mozilla.org/pub/firefox/nightly/<yyyy>/<mm>/<build>-mozilla-central/`
+over `/opt/firefox-nightly` in the VM and run without `--update-nightly`.
+`result.json` records the `buildID` that was actually tested.
+
 Artifacts land in `test/vm/out/` (gitignored): `result.json` (assertions),
 `diagnostics*.json` (Firefox internals probes), `*.png` (screenshots),
 `firefox-phase*.log`, `paxmod-warnings.txt`.
