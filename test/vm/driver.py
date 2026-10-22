@@ -165,6 +165,20 @@ let groups = [...win.document.querySelectorAll('tab-group')].map(g => ({
     let l = g.querySelector('.tab-group-label-container') || g.querySelector('.tab-group-label');
     return l ? rect(l) : null;
   })(),
+  labelStyle: (() => {
+    let c = g.querySelector('.tab-group-label-container');
+    let l = g.querySelector('.tab-group-label');
+    if (!c || !l) { return null; }
+    let cs = win.getComputedStyle(c), ls = win.getComputedStyle(l);
+    return {
+      containerMargin: [cs.marginTop, cs.marginRight, cs.marginBottom, cs.marginLeft].join(' '),
+      labelRect: rect(l),
+      labelOutline: ls.outlineStyle,
+      labelBoxShadow: ls.boxShadow,
+      labelRadius: ls.borderTopLeftRadius,
+      labelBorder: ls.borderTopWidth,
+    };
+  })(),
 }));
 return {
   slot: sr ? {measured: scroller === strip ? 'tabbrowser-tabs' : 'slot',
@@ -591,6 +605,47 @@ class Driver:
                        order_before != order_after, hard=True,
                        detail=f'before={order_before} after={order_after}')
             self.shot('phase2-groups-drag.png')
+
+        # G7/G8: the group label is one tab row tall and flat, expanded and
+        # collapsed (collapsed is where Firefox adds an outline to the pill).
+        tab_h = json.loads(Path(self.args.settings).read_text())['minTabHeight']
+        self.check_group_label('G7-label', 'expanded', self.chrome(GROUP_PROBE), tab_h)
+        self.chrome("""
+            let win = Services.wm.getMostRecentWindow('navigator:browser');
+            win.document.querySelector('tab-group').collapsed = true;
+        """)
+        time.sleep(1)
+        collapsed = self.chrome(GROUP_PROBE)
+        (self.out / 'groups-collapsed.json').write_text(
+            json.dumps(collapsed, indent=2, default=str))
+        self.shot('phase2-groups-collapsed.png')
+        self.check_group_label('G8-label-collapsed', 'collapsed', collapsed, tab_h)
+        self.chrome("""
+            let win = Services.wm.getMostRecentWindow('navigator:browser');
+            win.document.querySelector('tab-group').collapsed = false;
+        """)
+
+    def check_group_label(self, aid, state, probe, tab_h):
+        grp = (probe.get('groups') or [{}])[0]
+        box, st = grp.get('labelRect'), grp.get('labelStyle')
+        row_tops = {round(t['y']) for t in self.geometry()[0]['tabs']}
+        bad = []
+        if not box or not st:
+            bad.append('no label measured')
+        else:
+            for name, r in (('container', box), ('label', st['labelRect'])):
+                if abs(r['h'] - tab_h) > 0.5:
+                    bad.append(f'{name} h={r["h"]} != tab height {tab_h}')
+            if round(box['y']) not in row_tops:
+                bad.append(f'label top {box["y"]} is not a tab row top {sorted(row_tops)}')
+            if st['containerMargin'] != '0px 0px 0px 0px':
+                bad.append(f'container margin {st["containerMargin"]}')
+            if st['labelOutline'] != 'none' or st['labelBoxShadow'] != 'none':
+                bad.append(f'outline={st["labelOutline"]} box-shadow={st["labelBoxShadow"]}')
+            if st['labelRadius'] != '0px' or st['labelBorder'] != '0px':
+                bad.append(f'radius={st["labelRadius"]} border={st["labelBorder"]}')
+        self.check(aid, f'{state} group label is one flat {tab_h}px tab row', not bad,
+                   detail=bad or f'rect={box} style={st}')
 
 
     def phase2(self):

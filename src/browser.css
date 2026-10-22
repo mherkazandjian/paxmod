@@ -250,3 +250,44 @@
     top: 0 !important;
     margin: 0 !important;
 }
+
+/********** Tab group label **********/
+/* <tab-group> is display:contents, so its label container is a flex item of
+ * the wrapped strip like any tab. Native sizing gives it 3px margin/padding
+ * either side and a label of max(1.5em, --tab-min-height - 14px) centred with
+ * `margin: auto 0`, which on 156/160 measured 32px against 29px tabs -- taller
+ * than a row, so the label's row was pushed down. Make it exactly one tab row
+ * (the user's minTabHeight) and flat: no margin, pill radius, collapsed-group
+ * outline or drag-over ring. The keyboard focus ring is left alone. */
+#tabbrowser-tabs[orient="horizontal"] tab-group > .tab-group-label-container,
+#tabbrowser-tabs[orient="horizontal"] tab-group > .tab-group-overflow-count-container {
+    height: var(--tab-min-height) !important;
+    min-height: 0 !important;
+    max-height: var(--tab-min-height) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    scroll-snap-align: start !important;
+}
+
+#tabbrowser-tabs[orient="horizontal"] tab-group > .tab-group-label-container .tab-group-label-hover-highlight {
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+#tabbrowser-tabs[orient="horizontal"] tab-group > .tab-group-label-container .tab-group-label {
+    height: var(--tab-min-height) !important;
+    min-height: 0 !important;
+    line-height: var(--tab-min-height) !important;
+    margin: 0 !important;
+    padding-block: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+#tabbrowser-tabs[orient="horizontal"] tab-group > .tab-group-label-container .tab-group-label:not(.tablist-keyboard-focus) {
+    outline: none !important;
+}
