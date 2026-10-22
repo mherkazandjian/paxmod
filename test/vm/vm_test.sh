@@ -112,7 +112,10 @@ sleep 0.5
 FFPID=""
 launch_ff() {
     local phase=$1
-    setsid env MOZ_ENABLE_WAYLAND=0 DISPLAY=$DISPLAY_NUM "$FF" \
+    # Nightly 160 dropped --remote-allow-system-access as a way to unlock
+    # chrome-context Marionette and only honours the env var; older builds
+    # take the flag. Pass both so either generation can be tested.
+    setsid env MOZ_ENABLE_WAYLAND=0 MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 DISPLAY=$DISPLAY_NUM "$FF" \
         --no-remote --new-instance --profile "$PROFILE" \
         -marionette --remote-allow-system-access \
         --width 1600 --height 900 \
